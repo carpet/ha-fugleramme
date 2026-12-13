@@ -1,0 +1,20 @@
+configuration:
+  detector_url:
+    name: BirdNET-Go address
+    description: >-
+      The base URL of your BirdNET-Go, for example
+      http://homeassistant.local:8080. Used until you save settings on
+      fugleramme's admin page.
+  primary_language:
+    name: Bird name language
+    description: >-
+      Language for bird names, such as en or no; station uses BirdNET-Go's
+      own locale. Used until you save settings on the admin page.
+  web_resolution:
+    name: Picture size
+    description: Size of pictures from /preview.png. Used until you save settings on the admin page.
+  web_aspect:
+    name: Picture shape
+    description: Aspect ratio of pictures from /preview.png. Used until you save settings on the admin page.
+  log_level:
+    name: Log level

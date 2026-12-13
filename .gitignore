@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+
+# Local working notes
+PLAN.md
+HANDOVER.md
+CLAUDE.md

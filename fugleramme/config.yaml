@@ -1,0 +1,28 @@
+name: Fugleramme
+version: "0.1.0"
+slug: fugleramme
+description: Bird collages from BirdNET-Go detections, rendered by fugleramme
+url: https://github.com/carpet/ha-fugleramme
+arch:
+  - amd64
+startup: application
+ingress: true
+ingress_port: 8080
+ingress_entry: admin
+panel_icon: mdi:bird
+panel_title: Fugleramme
+panel_admin: true
+ports: {}
+watchdog: http://[HOST]:[PORT:8080]/health
+options:
+  detector_url: null
+  primary_language: station
+  web_resolution: 1080p
+  web_aspect: "16:10"
+  log_level: INFO
+schema:
+  detector_url: url
+  primary_language: str
+  web_resolution: list(720p|1080p|1440p)
+  web_aspect: list(16:9|16:10|4:3|3:2)
+  log_level: list(DEBUG|INFO|WARNING|ERROR)
