@@ -5,15 +5,12 @@ description: Bird collages from BirdNET-Go detections, rendered by fugleramme
 url: https://github.com/carpet/ha-fugleramme
 arch:
   - amd64
-startup: application
 ingress: true
 ingress_port: 8080
 ingress_entry: admin
 panel_icon: mdi:bird
 panel_title: Fugleramme
-panel_admin: true
 ports: {}
-watchdog: http://[HOST]:[PORT:8080]/health
 options:
   detector_url: null
   primary_language: station
