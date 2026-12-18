@@ -1,5 +1,5 @@
 name: Fugleramme
-version: "0.1.1"
+version: "0.1.2"
 slug: fugleramme
 description: Bird collages from BirdNET-Go detections, rendered by fugleramme
 url: https://github.com/carpet/ha-fugleramme

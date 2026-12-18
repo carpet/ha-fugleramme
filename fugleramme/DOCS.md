@@ -44,14 +44,17 @@ change its settings or make it fetch other URLs. The app therefore lets
 connections in by where they come from:
 
 - Home Assistant's Ingress proxy reaches everything, including the admin page.
-- Home Assistant Core gets only `/preview.png` and `/health` (GET or HEAD).
-  Apps with host networking and programs on the Home Assistant host connect
-  from the same address as Core, so they get the same: pictures, not the
-  admin page.
+- Home Assistant Core can read, but not change anything: GET or HEAD of
+  `/preview.png`, `/health`, and the pages fugleramme shows to anyone even
+  with a password set, such as `/state`, `/collage.png` and the kiosk page.
+  It cannot reach the admin page. Apps with host networking and programs on
+  the Home Assistant host connect from the same address as Core, so they get
+  the same.
 - Other apps on the Supervisor network are refused.
 
-Each refused address is logged once an hour (`gate: refused ...`). No port is
-opened on the host.
+Refusals are logged at most once an hour per address, with the refused
+request when there is one (`gate: refused ...`). No port is opened on the
+host.
 
 ## Traffic leaving your network
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.2
+
+- Home Assistant Core can again read `/state`, `/collage.png` and the other
+  pages fugleramme shows without a password. 0.1.1 allowed it only
+  `/preview.png` and `/health`, so anything in Home Assistant reading
+  `/state` stopped working.
+- The admin page and anything that changes settings stay refused to it.
+- A refusal's log line names the refused request.
+- Same fugleramme commit as 0.1.0.
+
 ## 0.1.1
 
 - Home Assistant Core, and anything else on the host's address, now gets only

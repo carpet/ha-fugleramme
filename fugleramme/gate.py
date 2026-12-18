@@ -6,10 +6,10 @@ gate listens on 0.0.0.0:8080 and:
 
 - passes bytes both ways, unread, for connections from GATE_ALLOW (default:
   the Ingress proxy and the container itself);
-- serves only GET or HEAD of the paths in PICTURE_PATHS to the host's address
-  on the Supervisor network, 172.30.32.1. Home Assistant Core connects from
-  it, but so do apps with host networking and processes on the host, so it
-  never reaches the admin page;
+- serves only GET or HEAD of the paths in OPEN_PATHS to the host's address on
+  the Supervisor network, 172.30.32.1. Home Assistant Core connects from it,
+  but so do apps with host networking and processes on the host, so it never
+  reaches the admin page or anything that changes settings;
 - closes connections from anywhere else at once.
 
 Refusals are logged once an hour per address. If fugleramme exits, the gate
@@ -27,8 +27,28 @@ LISTEN_PORT = 8080
 TARGET = ("127.0.0.1", 8081)
 DEFAULT_ALLOW = "172.30.32.2,127.0.0.1"
 ALLOW = {a.strip() for a in os.environ.get("GATE_ALLOW", DEFAULT_ALLOW).split(",") if a.strip()}
-PICTURES_ONLY = {"172.30.32.1"}
-PICTURE_PATHS = {"/preview.png", "/health"}
+READ_ONLY = {"172.30.32.1"}
+# What fugleramme serves to strangers even with a password set (everything
+# outside its server.py GATED set, less the admin page's own static files),
+# plus /preview.png. Review against GATED whenever the pinned commit moves.
+OPEN_PATHS = {
+    "/",
+    "/index.html",
+    "/plain",
+    "/state",
+    "/info",
+    "/collage.png",
+    "/frame.png",
+    "/frame.e6",
+    "/paper.png",
+    "/title.ttf",
+    "/favicon.png",
+    "/icon-512.png",
+    "/apple-touch-icon.png",
+    "/manifest.webmanifest",
+    "/health",
+    "/preview.png",
+}
 HEAD_TIMEOUT = 10
 LOG_EVERY = 3600
 
@@ -58,15 +78,19 @@ async def pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> No
         pass
 
 
-def picture_request(head: bytes) -> bool:
-    """True if the request line is a GET or HEAD of a path in PICTURE_PATHS,
+def request_line(head: bytes) -> str:
+    """The request line as fugleramme's http.server handler reads it."""
+    return head.split(b"\n", 1)[0].rstrip(b"\r\n").decode("latin-1")
+
+
+def open_request(head: bytes) -> bool:
+    """True if the request line is a GET or HEAD of a path in OPEN_PATHS,
     split and routed the way fugleramme's http.server handler does it."""
-    line = head.split(b"\n", 1)[0].rstrip(b"\r\n").decode("latin-1")
-    words = line.split()
+    words = request_line(head).split()
     if len(words) != 3:
         return False
     method, target, _version = words
-    return method in ("GET", "HEAD") and target.startswith("/") and urlparse(target).path in PICTURE_PATHS
+    return method in ("GET", "HEAD") and target.startswith("/") and urlparse(target).path in OPEN_PATHS
 
 
 def refuse(host: str, why: str) -> None:
@@ -81,14 +105,14 @@ async def handle(client_r: asyncio.StreamReader, client_w: asyncio.StreamWriter)
     host = peer[0] if peer else "?"
     if host in ALLOW:
         head = b""
-    elif host in PICTURES_ONLY:
+    elif host in READ_ONLY:
         try:
             head = await asyncio.wait_for(client_r.readuntil(b"\r\n\r\n"), HEAD_TIMEOUT)
         except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, TimeoutError, OSError):
             client_w.close()
             return
-        if not picture_request(head):
-            refuse(host, "only pictures for this address")
+        if not open_request(head):
+            refuse(host, f"{request_line(head)[:200]!r}: read-only address")
             client_w.write(b"HTTP/1.0 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             client_w.close()
             return
@@ -114,7 +138,7 @@ async def handle(client_r: asyncio.StreamReader, client_w: asyncio.StreamWriter)
 
 
 async def main() -> int:
-    log(f"allowing {', '.join(sorted(ALLOW))}; pictures only for {', '.join(sorted(PICTURES_ONLY))}")
+    log(f"allowing {', '.join(sorted(ALLOW))}; read-only for {', '.join(sorted(READ_ONLY))}")
     child = await asyncio.create_subprocess_exec(*FRAME)
     stopping = False
 

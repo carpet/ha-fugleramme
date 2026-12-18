@@ -38,8 +38,8 @@ URLs.
 [joergzschimmer/ha-fugleramme](https://github.com/joergzschimmer/ha-fugleramme)
 is an earlier, separate wrapper with the same repository name. This one builds
 a pinned fugleramme commit for amd64 with a Dockerfile adapted from upstream's,
-opens the admin page only through Home Assistant's Ingress, and serves
-pictures, but not the admin page, to Home Assistant Core.
+opens the admin page only through Home Assistant's Ingress, and gives Home
+Assistant Core read-only access: pictures and status, not the admin page.
 
 ## Licences
 

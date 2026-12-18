@@ -1,7 +1,7 @@
 """Tests for fugleramme/gate.py's admission rules. Standard library only.
 
 Source addresses are loopback aliases (Linux routes all of 127.0.0.0/8):
-127.0.0.1 stands in for full access, 127.0.0.2 for the pictures-only address
+127.0.0.1 stands in for full access, 127.0.0.2 for the read-only address
 and 127.0.0.3 for anything else.
 """
 
@@ -18,36 +18,63 @@ _spec = importlib.util.spec_from_file_location("gate", GATE_PY)
 gate = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gate)
 
-FULL, PICTURES, OTHER = "127.0.0.1", "127.0.0.2", "127.0.0.3"
+FULL, READ_ONLY, OTHER = "127.0.0.1", "127.0.0.2", "127.0.0.3"
+
+# Upstream's routes at the pinned commit (fugleramme/web/server.py), split as
+# the gate must split them for the read-only address.
+OPEN = (
+    "/", "/index.html", "/plain", "/state", "/info", "/collage.png", "/frame.png",
+    "/frame.e6", "/paper.png", "/title.ttf", "/favicon.png", "/icon-512.png",
+    "/apple-touch-icon.png", "/manifest.webmanifest", "/health", "/preview.png",
+)
+CLOSED = (
+    # GATED in server.py, less /preview.png.
+    "/admin", "/species", "/stations", "/update", "/detector", "/mat-test",
+    "/admin/login", "/admin/logout",
+    # The admin page's own static files: open upstream, of no use to Core.
+    "/admin.css", "/admin/settings.js",
+    # Not a route.
+    "/nonexistent",
+)
 
 
-class PictureRequestTest(unittest.TestCase):
-    def test_admits_get_and_head_of_picture_paths(self):
-        for head in (
-            b"GET /preview.png HTTP/1.1\r\nHost: x\r\n\r\n",
-            b"HEAD /preview.png HTTP/1.1\r\n\r\n",
-            b"GET /preview.png?spotlight=true&primary_language=station HTTP/1.1\r\n\r\n",
-            b"GET /health HTTP/1.0\r\n\r\n",
-        ):
+class OpenRequestTest(unittest.TestCase):
+    def test_admits_get_and_head_of_open_routes(self):
+        for path in OPEN:
+            for method in ("GET", "HEAD"):
+                head = f"{method} {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode()
+                with self.subTest(head=head):
+                    self.assertTrue(gate.open_request(head))
+
+    def test_admits_a_query_string(self):
+        self.assertTrue(gate.open_request(b"GET /preview.png?spotlight=true&primary_language=station HTTP/1.1\r\n\r\n"))
+
+    def test_refuses_closed_routes(self):
+        for path in CLOSED:
+            head = f"GET {path} HTTP/1.1\r\n\r\n".encode()
             with self.subTest(head=head):
-                self.assertTrue(gate.picture_request(head))
+                self.assertFalse(gate.open_request(head))
 
-    def test_refuses_everything_else(self):
+    def test_refuses_anything_but_get_and_head(self):
+        for method in ("POST", "PUT", "DELETE", "OPTIONS", "get"):
+            head = f"{method} /state HTTP/1.1\r\n\r\n".encode()
+            with self.subTest(head=head):
+                self.assertFalse(gate.open_request(head))
+
+    def test_refuses_malformed_or_disguised_request_lines(self):
         for head in (
-            b"GET /admin HTTP/1.1\r\n\r\n",
-            b"POST /preview.png HTTP/1.1\r\n\r\n",
-            b"GET /preview.png/../admin HTTP/1.1\r\n\r\n",
-            b"GET //preview.png HTTP/1.1\r\n\r\n",
+            b"GET /state/../admin HTTP/1.1\r\n\r\n",
+            b"GET //state HTTP/1.1\r\n\r\n",
             b"GET http://x/admin HTTP/1.1\r\n\r\n",
-            b"GET /preview.png HTTP/1.1 extra\r\n\r\n",
-            b"GET /preview.png\r\n\r\n",
+            b"GET /state HTTP/1.1 extra\r\n\r\n",
+            b"GET /state\r\n\r\n",
             # http.server ends the request line at a bare LF.
-            b"GET /admin HTTP/1.0\nX: GET /preview.png HTTP/1.0\r\n\r\n",
+            b"GET /admin HTTP/1.0\nX: GET /state HTTP/1.0\r\n\r\n",
             b"GET /api/hassio_ingress/token/admin HTTP/1.1\r\n\r\n",
             b"",
         ):
             with self.subTest(head=head):
-                self.assertFalse(gate.picture_request(head))
+                self.assertFalse(gate.open_request(head))
 
 
 class Upstream(BaseHTTPRequestHandler):
@@ -79,7 +106,7 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         for name, value in (
             ("TARGET", self.upstream.server_address),
             ("ALLOW", {FULL}),
-            ("PICTURES_ONLY", {PICTURES}),
+            ("READ_ONLY", {READ_ONLY}),
             ("_refused_at", {}),
         ):
             patcher = mock.patch.object(gate, name, value)
@@ -111,25 +138,34 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(reply.endswith(b"\r\n\r\n/admin"), reply)
         self.assertEqual(Upstream.seen, ["GET /admin HTTP/1.1"])
 
-    async def test_pictures_only_address_gets_pictures(self):
-        reply = await self.send(PICTURES, b"GET /preview.png?spotlight=true HTTP/1.1\r\nHost: x\r\n\r\n")
-        self.assertTrue(reply.endswith(b"\r\n\r\n/preview.png?spotlight=true"), reply)
-        self.assertEqual(Upstream.seen, ["GET /preview.png?spotlight=true HTTP/1.1"])
+    async def test_read_only_address_gets_open_routes(self):
+        for request, line, body in (
+            (b"GET /preview.png?spotlight=true HTTP/1.1\r\nHost: x\r\n\r\n",
+             "GET /preview.png?spotlight=true HTTP/1.1", b"/preview.png?spotlight=true"),
+            (b"GET /state HTTP/1.1\r\nHost: x\r\n\r\n", "GET /state HTTP/1.1", b"/state"),
+        ):
+            with self.subTest(line=line):
+                Upstream.seen = []
+                reply = await self.send(READ_ONLY, request)
+                self.assertTrue(reply.endswith(b"\r\n\r\n" + body), reply)
+                self.assertEqual(Upstream.seen, [line])
 
-    async def test_pictures_only_address_is_refused_the_admin_page(self):
+    async def test_read_only_address_is_refused_the_admin_page_and_the_log_names_it(self):
         with mock.patch.object(gate, "log") as log:
-            reply = await self.send(PICTURES, b"GET /admin HTTP/1.1\r\n\r\n")
+            reply = await self.send(READ_ONLY, b"GET /admin HTTP/1.1\r\n\r\n")
         self.assertTrue(reply.startswith(b"HTTP/1.0 403"), reply)
         self.assertEqual(Upstream.seen, [])
-        log.assert_called_once()
+        log.assert_called_once_with(
+            "refused 127.0.0.2 ('GET /admin HTTP/1.1': read-only address; logged once an hour)"
+        )
 
-    async def test_a_second_request_on_a_pictures_connection_is_not_forwarded(self):
+    async def test_a_second_request_on_a_read_only_connection_is_not_forwarded(self):
         reply = await self.send(
-            PICTURES,
-            b"GET /preview.png HTTP/1.1\r\n\r\nGET /admin HTTP/1.1\r\n\r\n",
+            READ_ONLY,
+            b"GET /state HTTP/1.1\r\n\r\nGET /admin HTTP/1.1\r\n\r\n",
         )
         self.assertNotIn(b"/admin", reply)
-        self.assertEqual(Upstream.seen, ["GET /preview.png HTTP/1.1"])
+        self.assertEqual(Upstream.seen, ["GET /state HTTP/1.1"])
 
     async def test_other_addresses_are_closed_whatever_they_claim(self):
         with mock.patch.object(gate, "log") as log:
