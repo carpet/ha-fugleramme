@@ -1,8 +1,10 @@
 # fugleramme (https://github.com/arnegiacomo/fugleramme) as a Home Assistant app.
 #
-# Upstream's own Dockerfile, with the source fetched by commit and checksum
-# instead of taken from a build context, and a small entry point (run.sh,
-# gate.py) for Home Assistant. Upstream's code and assets are not copied into
+# Adapted from upstream's Dockerfile at the pinned commit: the build stage is
+# upstream's, the runtime stage is changed for Home Assistant, and the source
+# is fetched by commit and checksum instead of taken from a build context. Re-sync
+# both stages by hand when the commit moves. run.sh and gate.py are the entry
+# point. Upstream's code and assets are not copied into
 # this repository; the build downloads them.
 
 # Pinned upstream commit, and the sha256 of GitHub's tarball of it.
@@ -75,7 +77,8 @@ COPY --from=source /src/src ./src
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     TZ=UTC \
-    FUGLERAMME_CONTAINER=1
+    FUGLERAMME_CONTAINER=1 \
+    FUGLERAMME_UPDATE_COMMAND="Update the Fugleramme app in Home Assistant"
 
 RUN python -c "from fugleramme.config import REPO_ROOT; assert str(REPO_ROOT) == '/app', REPO_ROOT"
 

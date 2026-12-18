@@ -2,11 +2,18 @@
 
 fugleramme has no password here (Home Assistant's login guards the admin page
 through Ingress), so anything that can connect could change its settings. This
-gate listens on 0.0.0.0:8080 and passes bytes both ways, unread, for
-connections from GATE_ALLOW only (default: Ingress, Home Assistant Core and
-the container itself). Others are closed at once and logged once an hour per
-address. If fugleramme exits, the gate exits non-zero, so the app never looks
-up while it cannot answer.
+gate listens on 0.0.0.0:8080 and:
+
+- passes bytes both ways, unread, for connections from GATE_ALLOW (default:
+  the Ingress proxy and the container itself);
+- serves only GET or HEAD of the paths in PICTURE_PATHS to the host's address
+  on the Supervisor network, 172.30.32.1. Home Assistant Core connects from
+  it, but so do apps with host networking and processes on the host, so it
+  never reaches the admin page;
+- closes connections from anywhere else at once.
+
+Refusals are logged once an hour per address. If fugleramme exits, the gate
+exits non-zero, so the app never looks up while it cannot answer.
 """
 
 import asyncio
@@ -14,11 +21,15 @@ import os
 import signal
 import sys
 import time
+from urllib.parse import urlparse
 
 LISTEN_PORT = 8080
 TARGET = ("127.0.0.1", 8081)
-DEFAULT_ALLOW = "172.30.32.2,172.30.32.1,127.0.0.1"
+DEFAULT_ALLOW = "172.30.32.2,127.0.0.1"
 ALLOW = {a.strip() for a in os.environ.get("GATE_ALLOW", DEFAULT_ALLOW).split(",") if a.strip()}
+PICTURES_ONLY = {"172.30.32.1"}
+PICTURE_PATHS = {"/preview.png", "/health"}
+HEAD_TIMEOUT = 10
 LOG_EVERY = 3600
 
 FRAME = [
@@ -47,14 +58,42 @@ async def pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> No
         pass
 
 
+def picture_request(head: bytes) -> bool:
+    """True if the request line is a GET or HEAD of a path in PICTURE_PATHS,
+    split and routed the way fugleramme's http.server handler does it."""
+    line = head.split(b"\n", 1)[0].rstrip(b"\r\n").decode("latin-1")
+    words = line.split()
+    if len(words) != 3:
+        return False
+    method, target, _version = words
+    return method in ("GET", "HEAD") and target.startswith("/") and urlparse(target).path in PICTURE_PATHS
+
+
+def refuse(host: str, why: str) -> None:
+    now = time.monotonic()
+    if now - _refused_at.get(host, -LOG_EVERY) >= LOG_EVERY:
+        _refused_at[host] = now
+        log(f"refused {host} ({why}; logged once an hour)")
+
+
 async def handle(client_r: asyncio.StreamReader, client_w: asyncio.StreamWriter) -> None:
     peer = client_w.get_extra_info("peername")
     host = peer[0] if peer else "?"
-    if host not in ALLOW:
-        now = time.monotonic()
-        if now - _refused_at.get(host, -LOG_EVERY) >= LOG_EVERY:
-            _refused_at[host] = now
-            log(f"refused {host} (not in GATE_ALLOW; logged once an hour)")
+    if host in ALLOW:
+        head = b""
+    elif host in PICTURES_ONLY:
+        try:
+            head = await asyncio.wait_for(client_r.readuntil(b"\r\n\r\n"), HEAD_TIMEOUT)
+        except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, TimeoutError, OSError):
+            client_w.close()
+            return
+        if not picture_request(head):
+            refuse(host, "only pictures for this address")
+            client_w.write(b"HTTP/1.0 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            client_w.close()
+            return
+    else:
+        refuse(host, "not in GATE_ALLOW")
         client_w.close()
         return
     try:
@@ -62,13 +101,20 @@ async def handle(client_r: asyncio.StreamReader, client_w: asyncio.StreamWriter)
     except OSError:
         client_w.close()
         return
-    await asyncio.gather(pipe(client_r, up_w), pipe(up_r, client_w))
+    if head:
+        # One checked request, then end of input: nothing else the client sends
+        # reaches fugleramme on this connection.
+        up_w.write(head)
+        up_w.write_eof()
+        await pipe(up_r, client_w)
+    else:
+        await asyncio.gather(pipe(client_r, up_w), pipe(up_r, client_w))
     for w in (up_w, client_w):
         w.close()
 
 
 async def main() -> int:
-    log(f"allowing {', '.join(sorted(ALLOW))}")
+    log(f"allowing {', '.join(sorted(ALLOW))}; pictures only for {', '.join(sorted(PICTURES_ONLY))}")
     child = await asyncio.create_subprocess_exec(*FRAME)
     stopping = False
 

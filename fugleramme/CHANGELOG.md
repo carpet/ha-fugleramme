@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.1
+
+- Home Assistant Core, and anything else on the host's address, now gets only
+  `/preview.png` and `/health`, not the admin page.
+- The admin page names updating the app as the way to get a new fugleramme
+  release.
+- The log no longer shows the Ingress path.
+- Same fugleramme commit as 0.1.0.
+
 ## 0.1.0
 
 - First version. Builds fugleramme at commit

@@ -17,7 +17,8 @@ The options on the **Configuration** tab seed fugleramme's settings:
 - **Log level**.
 
 Everything else is on fugleramme's admin page: **Open web UI**, or
-**Fugleramme** in the sidebar (administrators only). Once you save settings
+**Fugleramme** in the sidebar (administrators only) once you turn on **Show in
+sidebar** on the app's **Info** tab. Once you save settings
 on the admin page, they win over the options above, which then have no
 effect.
 
@@ -39,11 +40,18 @@ Do not set an admin password in fugleramme: it would also protect
 ## Who can reach it
 
 fugleramme runs without a password, so anything that can connect to it could
-change its settings or make it fetch other URLs. The app therefore accepts
-connections only from Home Assistant's Ingress proxy and Home Assistant Core.
-Other apps on the same Supervisor network are refused, and each refused
-address is logged once an hour (`gate: refused ...`). No port is opened on
-the host.
+change its settings or make it fetch other URLs. The app therefore lets
+connections in by where they come from:
+
+- Home Assistant's Ingress proxy reaches everything, including the admin page.
+- Home Assistant Core gets only `/preview.png` and `/health` (GET or HEAD).
+  Apps with host networking and programs on the Home Assistant host connect
+  from the same address as Core, so they get the same: pictures, not the
+  admin page.
+- Other apps on the Supervisor network are refused.
+
+Each refused address is logged once an hour (`gate: refused ...`). No port is
+opened on the host.
 
 ## Traffic leaving your network
 
@@ -56,6 +64,13 @@ app.birdweather.com, and the place search queries photon.komoot.io.
 
 Each app version builds a fixed fugleramme commit, named in the changelog.
 An update downloads fugleramme's source again and rebuilds the app.
+
+fugleramme's admin page may report a newer fugleramme release before this app
+has one. It then shows "Update the Fugleramme app in Home Assistant": the
+release arrives when a new app version builds it.
+
+The app has a health check. Home Assistant restarts the app when that check
+fails only if **Watchdog** is turned on on the app's **Info** tab.
 
 ## Licences
 
